@@ -3,45 +3,109 @@ import statistics
 
 
 def statistics_for(times):
+    """
+    Calculate statistical measurements for a list
+    of benchmark timings in milliseconds.
+    """
+
     return {
         "mean": statistics.mean(times),
         "median": statistics.median(times),
         "stdev": statistics.stdev(times),
         "p95": statistics.quantiles(times, n=100)[94],
+        "p99": statistics.quantiles(times, n=100)[98],
+        "min": min(times),
+        "max": max(times),
     }
 
 
 def time_required(kem, iterations=1000):
+    """
+    Benchmark a KEM implementation.
+
+    Measures:
+        - Key generation
+        - Encapsulation
+        - Decapsulation
+
+    All timings are in milliseconds.
+    """
+
+    # ============================================================
+    # KEY GENERATION
+    # ============================================================
+
     keygen_times = []
     keypairs = []
+
     for _ in range(iterations):
+
         start = time.perf_counter()
-        pk, sk = kem.keygen()
+
+        public_key, private_key = kem.keygen()
+
         elapsed = (time.perf_counter() - start) * 1000
+
         keygen_times.append(elapsed)
-        keypairs.append((pk,sk))
+
+        keypairs.append(
+            (public_key, private_key)
+        )
+
+    # ============================================================
+    # ENCAPSULATION
+    # ============================================================
 
     encaps_times = []
-    encaps_result = []
-    for pk,sk in keypairs:
+    encaps_results = []
+
+    for public_key, private_key in keypairs:
+
         start = time.perf_counter()
-        key, c = kem.encaps(pk)
+
+        shared_secret, ciphertext = kem.encaps(public_key)
+
         elapsed = (time.perf_counter() - start) * 1000
+
         encaps_times.append(elapsed)
-        encaps_result.append((sk,c,key))
+
+        encaps_results.append(
+            (private_key, ciphertext, shared_secret)
+        )
+
+    # ============================================================
+    # DECAPSULATION
+    # ============================================================
 
     decaps_times = []
-    for sk,c,key in encaps_result:
+
+    for private_key, ciphertext, shared_secret in encaps_results:
+
         start = time.perf_counter()
-        _key = kem.decaps(sk, c)
+
+        recovered_secret = kem.decaps(
+            private_key,
+            ciphertext
+        )
+
         elapsed = (time.perf_counter() - start) * 1000
+
         decaps_times.append(elapsed)
-        assert key == _key, "Shared secrets do not match!"
-    pk,sk = keypairs[0]
-    _,c,key=encaps_result[0]
+
+        # Verify correctness
+        assert (
+            shared_secret == recovered_secret
+        ), "Shared secrets do not match!"
+
+    # ============================================================
+    # RETURN RESULTS
+    # ============================================================
+
     return {
         "keygen": statistics_for(keygen_times),
+
         "encaps": statistics_for(encaps_times),
+
         "decaps": statistics_for(decaps_times),
 
         "raw": {
@@ -50,8 +114,9 @@ def time_required(kem, iterations=1000):
             "decaps": decaps_times,
         },
 
-        "public_key_size": len(pk),
-        "secret_key_size": len(sk),
-        "ciphertext_size": len(c),
-        "shared_secret_size": len(key),
+        # Standardized algorithm sizes
+        "public_key_size": kem.public_key_size,
+        "secret_key_size": kem.secret_key_size,
+        "ciphertext_size": kem.ciphertext_size,
+        "shared_secret_size": kem.shared_secret_size,
     }
